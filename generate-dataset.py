@@ -13,6 +13,7 @@ import torchaudio
 import random
 import math
 import torch
+import sys
 
 import moshi.models
 from pathlib import Path
@@ -59,7 +60,11 @@ def mimi_encode(x):
 # nMic is 2
 # T is fixed at one second (48000)
 def create_rir():
-    room_sz = [3,3,2.5]  # Size of the room [m]
+    room_sz = [  # Size of the room [m]
+            random.uniform(2, 6),
+            random.uniform(2, 6),
+            random.uniform(1.8, 3.4)
+    ]
     # pos_src[0] is speech
     # Speech source can be a standing adult
     # A sitting adult
@@ -90,11 +95,16 @@ def create_rir():
     nb_rcv = 3 # Number of receivers
     pos_rcv = np.array([[mic1_x, mic1_y, mic_height], [mic2_x, mic2_y, mic_height]])
     mic_pattern = "omni" # Receiver polar pattern
+
+    # Note: Typical absorption of walls is 0.1-0.5,
+    # and yes the typical empty room reverbs a lot
+    # But the typical room isn't empty, which reduces reverb significantly
+    # Let's fake it at 0.9 wall absorption
     abs_weights = []
     for i in range(6):
-        abs_weights.append(random.uniform(0.6, 0.98))
+        abs_weights.append(random.uniform(0.9, 0.98))
 
-    T60 = 1.0    # Time for the RIR to reach 60dB of attenuation [s]
+    T60 = 1.0 # Time for the RIR to reach 60dB of attenuation [s]
     att_diff = 15.0 # Attenuation when start using the diffuse reverberation model [dB]
     att_max = 60.0 # Attenuation at the end of the simulation [dB]
     fs = 48000.0 # Sampling frequency [Hz]
@@ -104,7 +114,6 @@ def create_rir():
     Tmax = gpuRIR.att2t_SabineEstimator(att_max, T60)    # Time to stop the simulation [s]
     nb_img = gpuRIR.t2n( Tdiff, room_sz )   # Number of image sources in each dimension
     RIRs = gpuRIR.simulateRIR(room_sz, beta, pos_src, pos_rcv, nb_img, Tmax, fs, mic_pattern=mic_pattern)
-    #print(RIRs.shape)
     return RIRs
 
 def next_higher_power_of_2(x):
@@ -123,6 +132,7 @@ def convolve(signal, ir):
     signal = signal.reshape(-1, o_shape1[-1])
     ir = ir.reshape(-1, o_shape2[-1])
     signal = torch.stft(signal, n_fft=fft_width, return_complex=True, window = torch.hann_window(fft_width).to('cuda'), pad_mode='constant')
+    # Note: no window. yes. that's on purpose. IR already starts at 0 and finishes at ~0
     ir = torch.stft(ir, n_fft=fft_width, hop_length=fft_width, return_complex=True, pad_mode='constant')
     signal = signal * ir
     signal = torch.istft(signal, n_fft=fft_width, window = torch.hann_window(fft_width).to('cuda'))
@@ -137,15 +147,23 @@ for (name, path) in tqdm(samples[:1000]):
     if (rir.shape[-1] % 2) == 0:
         rir = rir[:, :, :-1]
     speech, noise1, noise2, noise3 = load_audioset(path)
-    audios = torch.cat((speech, noise1, noise2, noise3), dim=0)
+    audios = torch.cat((speech * 10, noise1, noise2, noise3), dim=0)
+    # This shows the per-mic latency (in samples) added by the room
+    for r in rir:
+        a1 = torch.argmax(r[0])
+        a2 = torch.argmax(r[1])
+        print("argmax", a1.item(), a2.item(), "rir", r[0, a1].item(), r[1, a2].item())
+
     # Duplicate audio because rir has two output channels
     audios = torch.cat((audios, audios), dim = 1)
     audios = convolve(audios, rir)
     audios = torch.mean(audios, dim = 0)
+    print("range", audios.max().item(), audios.min().item(), "speech", speech.max().item(), speech.min().item())
+    audios = resample(audios, 48000, 24000)
     to_drop = audios.shape[-1] % 1920 # mimi frame size
     audios = audios[:, :-to_drop]
     torch.save(audios, f"dataset/{name}_audios.torch")
+    speech = resample(speech, 48000, 24000)
     speech = speech[:, :, :audios.shape[-1]]
-    speech_2400 = resample(speech, 48000, 24000)
     speech_mimi = mimi_encode(speech)
     torch.save(speech_mimi, f"dataset/{name}_mimi.torch")

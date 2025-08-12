@@ -10,7 +10,7 @@ from tqdm import tqdm
 from mimi_beam import BeamMimi
 import moshi.models
 from torch.utils.data import DataLoader
-from m_dataset import MyDataSet
+from m_dataset import MyDataSet, load_sample
 
 def main():
     torch.multiprocessing.set_start_method('spawn')
@@ -48,7 +48,7 @@ def main():
     scheduler = ReduceLROnPlateau(optimizer, "min", factor=0.2)
 
     train = MyDataSet()
-    train_loader = DataLoader(train, batch_size=1, shuffle=True, num_workers=8)
+    train_loader = DataLoader(train, batch_size=1, shuffle=True, num_workers=2)
 
     while True:
         loss = 0.

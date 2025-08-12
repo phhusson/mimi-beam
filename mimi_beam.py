@@ -44,6 +44,7 @@ _transformer_kwargs = {
     "input_dimension": _seanet_kwargs["dimension"],
     "output_dimensions": [_seanet_kwargs["dimension"]],
 }
+
 class BeamMimi(nn.Module):
     def __init__(self):
         super(BeamMimi, self).__init__()
@@ -77,4 +78,15 @@ class BeamMimi(nn.Module):
         x = self.encoder(x)
         (x,) = self.encoder_transformer(x)
         x = self.downsample(x)
+        return x
+
+class BeamMimi_full(nn.Module):
+    def __init__(self, mimi, beam_mimi):
+        super(BeamMimi_full, self).__init__()
+        self.beam_mimi = beam_mimi
+        self.mimi = mimi
+
+    def forward(self, x):
+        x = self.beam_mimi(x)
+        x = self.mimi.quantizer.encode(x)
         return x
