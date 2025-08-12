@@ -3,12 +3,15 @@
 import torch
 import torchaudio
 import random
+from torch.optim.lr_scheduler import ReduceLROnPlateau
 from pathlib import Path
 from tqdm import tqdm
 from mimi_beam import BeamMimi
 import moshi.models
 
-samples = [p.name for p in Path("/mnt/speechseparation/datasets/dnr_v3/multi/flac/train").iterdir() if p.is_dir()]
+samples = [p.name
+           for p in Path("/mnt/speechseparation/datasets/dnr_v3/multi/flac/train").iterdir() if p.is_dir()
+           if Path(f"dataset/{p.name}_mimi.torch").exists()]
 
 model_orig = BeamMimi()
 info = moshi.models.loaders.CheckpointInfo.from_hf_repo("kyutai/stt-1b-en_fr")
@@ -29,7 +32,9 @@ model = model.to('cuda')
 #    print(p.requires_grad)
 
 l2loss = torch.nn.MSELoss(reduction='mean')
+#optimizer = torch.optim.SGD(model.parameters(), lr =0.001)
 optimizer = torch.optim.AdamW(model.parameters(), lr =0.001)
+scheduler = ReduceLROnPlateau(optimizer, "min", factor=0.2)
 
 def load_sample(sample_name):
    original_embedding = Path(f"dataset/{sample_name}_mimi.torch")
@@ -76,5 +81,6 @@ while True:
             emb2 = model_orig(audio)
             loss1 += l2loss(emb, original_embedding).item()
             loss2 += l2loss(emb2, original_embedding).item()
+        scheduler.step(loss1)
         print("Vals", loss1, loss2)
     print()
