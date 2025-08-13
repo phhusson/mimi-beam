@@ -139,7 +139,15 @@ def convolve(signal, ir):
     signal = signal.reshape((o_shape1[0], o_shape1[1], -1))
     return signal
 
-for (name, path) in tqdm(samples[:1000]):
+def convolve2(signal, ir):
+    o_shape1 = signal.shape
+    o_shape2 = ir.shape
+
+    signal = signal[:, 1:, :].permute( (1, 0, 2) )
+    audios = torch.nn.functional.conv1d(signal, ir.permute( (1, 0, 2)))
+    return audios
+
+for (name, path) in tqdm(samples):
     rir = create_rir()
     rir = torch.tensor(rir)
     rir = rir.to('cuda')
@@ -147,18 +155,20 @@ for (name, path) in tqdm(samples[:1000]):
     if (rir.shape[-1] % 2) == 0:
         rir = rir[:, :, :-1]
     speech, noise1, noise2, noise3 = load_audioset(path)
-    audios = torch.cat((speech * 10, noise1, noise2, noise3), dim=0)
+    audios = torch.cat((speech * 4, noise1, noise2, noise3), dim=0)
+    #audios = torch.cat((speech * 10, torch.zeros_like(speech), torch.zeros_like(speech),torch.zeros_like(speech)), dim=0)
     # This shows the per-mic latency (in samples) added by the room
-    for r in rir:
-        a1 = torch.argmax(r[0])
-        a2 = torch.argmax(r[1])
-        print("argmax", a1.item(), a2.item(), "rir", r[0, a1].item(), r[1, a2].item())
+    #for r in rir:
+    #    a1 = torch.argmax(r[0])
+    #    a2 = torch.argmax(r[1])
+    #    print("argmax", a1.item(), a2.item(), "rir", r[0, a1].item(), r[1, a2].item())
 
     # Duplicate audio because rir has two output channels
     audios = torch.cat((audios, audios), dim = 1)
-    audios = convolve(audios, rir)
+    #audios = convolve(audios, rir)
+    audios = convolve2(audios, rir)
     audios = torch.mean(audios, dim = 0)
-    print("range", audios.max().item(), audios.min().item(), "speech", speech.max().item(), speech.min().item())
+    #print("range", audios.max().item(), audios.min().item(), "speech", speech.max().item(), speech.min().item())
     audios = resample(audios, 48000, 24000)
     to_drop = audios.shape[-1] % 1920 # mimi frame size
     audios = audios[:, :-to_drop]

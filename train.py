@@ -44,7 +44,7 @@ def main():
     l2loss = torch.nn.MSELoss(reduction='mean')
     #optimizer = torch.optim.SGD(model.parameters(), lr =0.001)
     # HTDemucs uses Adam without weight decay (default torch, but not AdamW)
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-6)
     scheduler = ReduceLROnPlateau(optimizer, "min", factor=0.2)
 
     train = MyDataSet()

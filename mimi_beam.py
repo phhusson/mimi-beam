@@ -3,6 +3,7 @@
 from moshi.modules.resample import ConvDownsample1d
 from moshi.modules.seanet import SEANetEncoder
 from moshi.modules.transformer import ProjectedTransformer
+from moshi.modules.streaming import StreamingContainer
 from torch import nn
 import torch
 
@@ -45,7 +46,7 @@ _transformer_kwargs = {
     "output_dimensions": [_seanet_kwargs["dimension"]],
 }
 
-class BeamMimi(nn.Module):
+class BeamMimi(StreamingContainer):
     def __init__(self):
         super(BeamMimi, self).__init__()
         self.encoder = SEANetEncoder(**_seanet_kwargs)
@@ -62,14 +63,17 @@ class BeamMimi(nn.Module):
         self.downsample = mimi.downsample
         self.encoder_transformer = mimi.encoder_transformer
         # Copy the seanet layers except the first one
-        for (i,l) in list(enumerate(self.encoder.model.children()))[1:]:
+        for (i,l) in list(enumerate(mimi.encoder.model.children()))[1:]:
             self.encoder.model[i] = l
         # First layer is initially StreamingConv1d(1, x) that we change into StreamingConv1d(2,x)
-        # Initialize with both channls being identical and half the weights
-        a = mimi.encoder.model[0].conv.conv.weight
-        new_weight = torch.cat((a, a), dim = 1)
-        new_weight /= 2
-        self.encoder.model[0].conv.conv.weight = nn.Parameter(new_weight)
+        # Initialize with both channels being identical and half the weights
+        with torch.no_grad():
+            a = mimi.encoder.model[0].conv.conv.weight.data
+            print(a.shape)
+            print(self.encoder.model[0].conv.conv.weight.shape)
+            self.encoder.model[0].conv.conv.weight.data = a.repeat( (1,2,1) )/2
+
+            self.encoder.model[0].conv.conv.bias = mimi.encoder.model[0].conv.conv.bias
 
     # Takes batched stereo input, returns mimi encoder
     # Input: [B; 2; L]
@@ -80,13 +84,13 @@ class BeamMimi(nn.Module):
         x = self.downsample(x)
         return x
 
-class BeamMimi_full(nn.Module):
+class BeamMimi_full(StreamingContainer):
     def __init__(self, mimi, beam_mimi):
         super(BeamMimi_full, self).__init__()
         self.beam_mimi = beam_mimi
-        self.mimi = mimi
+        self.mimi_quant = mimi.quantizer
 
     def forward(self, x):
-        x = self.beam_mimi(x)
-        x = self.mimi.quantizer.encode(x)
+        x = self.beam_mimi(x[:,:,:])
+        x = self.mimi_quant.encode(x)
         return x
